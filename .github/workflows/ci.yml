@@ -23,5 +23,7 @@ jobs:
           pip install numpy pytest
       - name: Unit tests
         run: python -m pytest -q
+      - name: Diagnose (non-blocking)
+        run: python tools/diagnose.py || true
       - name: Self test (synthetic click tracks)
         run: python -m malody_helper selftest
