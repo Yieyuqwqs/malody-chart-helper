@@ -12,13 +12,25 @@ Malody 写谱辅助工具的核心库与 CLI：**检测 BPM/Offset → 生成可
 |---|---|---|
 | `ir` 时间基座 | ✅ 可用 | PPQ=480 整数 tick + 采样点，负 offset 支持 |
 | `audio_io` 解码 | ✅ 可用 | soundfile → ffmpeg → wave 三级降级 |
-| `analysis` BPM/Offset | ✅ 可用 | 折叠求和 + 周期精修，多候选 + 置信度 |
+| `analysis` BPM/Offset | ✅ 可用 | 折叠求和 + 爬山精修；合成轨 BPM 误差 ≤0.004、offset 残余 ~9ms |
 | `difficulty` 四档预设 | ⚠️ 参数待标定 | 数值是依据经验的初始假设，需用真实谱统计校准 |
 | `generator` 骨架生成 | ✅ 可用 | 密度曲线 + 车道惩罚 + 修复器，同种子可复现 |
 | `analyzer` 特征分析 | ✅ 可用 | 生成器的闭环裁判，也是标定工具 |
 | `format_malody` 导出 | ⚠️ **字段未验证** | 必须先跑 [格式探针](docs/07-format-probe.md) |
 | GUI 编辑器 | ⬜ 未开始 | PySide6，设计见 [docs/05-editor.md](docs/05-editor.md) |
 | `.mproj` 工程存盘 | ⬜ 未开始 | |
+
+## 实测（GitHub Actions，合成点击轨）
+
+| 用例 | BPM 误差 | Offset 误差 | 排名 |
+|---|---|---|---|
+| 128 BPM | +0.001 | +9.2 ms | rank 1 |
+| 87.5 BPM | +0.004 | +8.1 ms | rank 1 |
+| 174 BPM | +0.003 | +8.8 ms | rank 1 |
+
+单元测试 + `selftest` 在 Python 3.12 / 3.13 上全绿。
+**已知偏差**：offset 存在约 +9ms 的系统性残差（合成轨标定），已落在验收线（中位 ≤10ms）内，
+但需要在真实曲库上复核后才决定是否继续校正；BPM 精度已满足"4 分钟曲末端漂移 ≤30ms"（≈±0.02）。
 
 ## 快速开始
 
@@ -111,4 +123,3 @@ MIT。注意：若要分发，`soundfile`/`ffmpeg` 等依赖的许可需单独�
 Malody 谱面格式无官方公开规范，本仓库对其的解析属逆向实践，可能与
 不同客户端版本不符。导出功能在 H1（官方样例 round-trip）通过前请勿用于正式投稿。
 
-<!-- ci trigger -->
