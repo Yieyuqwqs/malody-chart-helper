@@ -85,4 +85,6 @@ def test_sub_288_grid_is_lossy():
     assert tick_to_beat(1) == [0, 1, 288]      # 就近取整到 1/288 拍
     from malody_helper.format_malody import is_exact
     assert is_exact(120) and is_exact(160)
-    assert not is_exact(1) and not is_exact(2)
+    assert not is_exact(1)        # 1/480 拍：分母 480 > 288，无法无损表达
+    assert is_exact(2)            # 2/480 = 1/240 拍：分母 240 <= 288，可以无损表达
+    assert is_exact(3) and is_exact(5) and is_exact(30)
