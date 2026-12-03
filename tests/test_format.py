@@ -81,8 +81,8 @@ def test_export_keeps_audio_note_and_writes_offset(tmp_path):
 
 
 def test_sub_288_grid_is_lossy():
-    # 1 tick = 1/480 拍，超出 Malody 的 1/288 网格，只能就近取整
-    assert tick_to_beat(1) == [0, 0, 1]
+    # 1 tick = 1/480 拍，超出 Malody 的 1/288 网格，会就近取整（最大误差 1/576 拍）
+    assert tick_to_beat(1) == [0, 1, 288]      # 就近取整到 1/288 拍
     from malody_helper.format_malody import is_exact
     assert is_exact(120) and is_exact(160)
     assert not is_exact(1) and not is_exact(2)
