@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "malody-chart-helper"
+version = "0.1.0"
+description = "Malody 写谱辅助：BPM/Offset 检测 + 骨架生成 + 对音校准 + 谱面导出（核心库与 CLI）"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+dependencies = ["numpy>=1.22"]
+
+[project.optional-dependencies]
+audio = ["soundfile>=0.12"]
+dev = ["pytest>=7", "soundfile>=0.12"]
+
+[project.scripts]
+malody-helper = "malody_helper.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["malody_helper*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
