@@ -1,7 +1,7 @@
 """BPM / Offset 自动检测。
 
 流水线（docs/03-bpm-offset.md）：
-    onset 包络 -> 周期扫描(折叠求和) -> 周期精修 -> 相位 -> offset -> 置信度
+    onset 包络 -> 周期扫描(折叠求和) -> 周期精修 -> 相位回归 -> offset -> 置信度
 
 关键点：BPM 与相位是同一个搜索问题的两个维度。给定周期 p，把包络按
 (i mod p) 折叠成直方图，直方图峰位即相位、峰高即"网格命中度"。因此不需要
@@ -169,6 +169,57 @@ def refine_period(env: np.ndarray, period0: float, span: float = 0.06, steps: in
     return best_p, best_s, best_phase
 
 
+# ---------------------------------------------------------------- 相位回归精修
+
+def grid_score(env: np.ndarray, period_frames: float, phase_frames: float) -> float:
+    """给定 (周期, 相位) 的网格命中度：网格点平均能量 / 全局平均能量。"""
+    vals = grid_values(env, period_frames, phase_frames)
+    if vals.size == 0:
+        return 0.0
+    return float(vals.mean() / (env.mean() + EPS))
+
+
+def snap_to_peaks(env: np.ndarray, period_frames: float, phase_frames: float,
+                  search: float = 1.5) -> Tuple[float, float]:
+    """把网格点吸附到各自局部包络峰，再用加权线性回归求周期与相位。
+
+    折叠求和受直方图 bin 宽度限制；这一步用实际峰位回归，精度再提高一个量级。
+    """
+    if period_frames <= 0 or env.size < 16:
+        return period_frames, phase_frames
+    n = int((env.size - phase_frames) / period_frames)
+    if n < 8:
+        return period_frames, phase_frames
+    pos = phase_frames + np.arange(n, dtype=np.float64) * period_frames
+    pos = pos[(pos > 0) & (pos < env.size - 2)]
+    if pos.size < 8:
+        return period_frames, phase_frames
+
+    radius = int(np.ceil(search))
+    base = np.round(pos).astype(np.int64)
+    offsets = np.arange(-radius, radius + 1)
+    cand = np.clip(base[:, None] + offsets[None, :], 0, env.size - 1)
+    vals = env[cand].astype(np.float64)
+    best = np.argmax(vals, axis=1)
+    peaks = cand[np.arange(pos.size), best].astype(np.float64)
+    weights = vals[np.arange(pos.size), best] + 1e-6
+
+    k = np.arange(pos.size, dtype=np.float64)
+    sw = np.sqrt(weights)
+    A = np.stack([sw, sw * k], axis=1)
+    target = peaks * sw
+    try:
+        coeff, *_ = np.linalg.lstsq(A, target, rcond=None)
+    except Exception:  # noqa: BLE001
+        return period_frames, phase_frames
+    phase_new, period_new = float(coeff[0]), float(coeff[1])
+    if not np.isfinite(period_new) or period_new <= 0:
+        return period_frames, phase_frames
+    if abs(period_new - period_frames) > period_frames * 0.05:
+        return period_frames, phase_frames
+    return period_new, phase_new % period_new
+
+
 # ---------------------------------------------------------------- 置信度
 
 def _prior(bpm: float) -> float:
@@ -240,6 +291,10 @@ def detect(y: np.ndarray, sr: int, hop: int = HOP, n_fft: int = N_FFT,
     hyps: List[Hypothesis] = []
     for i in peaks[:8]:
         p, s, phase = refine_period(env, float(periods[i]))
+        rp, rphase = snap_to_peaks(env, p, phase)
+        rscore = grid_score(env, rp, rphase)
+        if rscore > s:
+            p, s, phase = rp, rscore, rphase
         bpm = 60.0 / (p * frame_s)
         if not (bpm_min * 0.95 <= bpm <= bpm_max * 1.05):
             continue

@@ -75,14 +75,14 @@ def generate(grid: BeatGrid, duration_s: float,
     target = get_preset(preset) if isinstance(preset, str) else preset
     rng = random.Random(seed)
     chart = Chart(grid=grid, lanes=lanes, meta={"seed": seed, "preset": target.name})
-    total_tick = grid.tick_of(duration_s)
+    total_tick = int(grid.tick_at_seconds(duration_s))
     beat = grid.ppq
 
     # 休息段排布
     rests: List[tuple] = []
     t = target.rest_interval
     while t + target.rest_len < duration_s - 1.0:
-        rests.append((grid.tick_of(t), grid.tick_of(t + target.rest_len)))
+        rests.append((int(grid.tick_at_seconds(t)), int(grid.tick_at_seconds(t + target.rest_len))))
         t += target.rest_interval + target.rest_len
 
     def in_rest(tick: int) -> bool:
