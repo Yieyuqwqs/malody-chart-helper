@@ -42,6 +42,9 @@ KEY_TYPE = "type"
 MODE_KEY = 0
 AUDIO_NOTE_TYPE = 1
 
+# Malody 实测最细分母为 288（1/288 拍）。超过它就无法无损表达，导出会就近取整。
+MAX_DENOMINATOR = 288
+
 
 class FormatError(RuntimeError):
     pass
@@ -52,7 +55,7 @@ class FormatError(RuntimeError):
 def tick_to_beat(tick: int, ppq: int = 480) -> List[int]:
     """tick -> [拍, 分子, 分母]，位置 = 拍 + 分子/分母。"""
     beat, rem = divmod(int(tick), ppq)
-    frac = Fraction(rem, ppq).limit_denominator(288)
+    frac = Fraction(rem, ppq).limit_denominator(MAX_DENOMINATOR)
     return [int(beat), int(frac.numerator), int(frac.denominator)]
 
 
@@ -260,3 +263,25 @@ def chart_from_obj(obj: dict, sr: int = 44100) -> Tuple[Chart, List[str]]:
     if audio_note is None:
         warnings.append("未找到音频条目（type:1）——该谱面可能无声")
     return chart, warnings
+
+
+# ---------------------------------------------------------------- 精度检查
+
+def is_exact(tick: int, ppq: int = 480, max_den: int = MAX_DENOMINATOR) -> bool:
+    """该 tick 能否在 Malody 的 1/288 网格上无损表达。"""
+    rem = int(tick) % ppq
+    frac = Fraction(rem, ppq)
+    return frac.denominator <= max_den
+
+
+def lossy_ticks(chart: Chart, max_den: int = MAX_DENOMINATOR) -> List[int]:
+    """返回无法无损表达的 tick 列表（导出前应提示用户）。"""
+    ppq = chart.grid.ppq
+    bad = set()
+    for note in chart.notes:
+        if not is_exact(note.tick, ppq, max_den):
+            bad.add(note.tick)
+        if note.type == "hold" and note.end_tick is not None:
+            if not is_exact(note.end_tick, ppq, max_den):
+                bad.add(note.end_tick)
+    return sorted(bad)

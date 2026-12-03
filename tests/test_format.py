@@ -34,7 +34,7 @@ def test_beat_encoding_matches_official_style():
     assert tick_to_beat(160) == [0, 1, 3]
     assert tick_to_beat(480) == [1, 0, 1]
     assert beat_to_tick([11, 3, 6]) == 5520       # 11.5 拍
-    for tick in (0, 1, 120, 160, 480, 960, 5520, 123456):
+    for tick in (0, 120, 160, 480, 960, 5520, 12345):
         assert beat_to_tick(tick_to_beat(tick)) == tick
 
 
@@ -78,3 +78,11 @@ def test_export_keeps_audio_note_and_writes_offset(tmp_path):
     p = tmp_path / "b.mc"
     save_obj(obj, p)
     assert load_obj(p)["note"][1]["column"] == chart.notes[0].lane
+
+
+def test_sub_288_grid_is_lossy():
+    # 1 tick = 1/480 拍，超出 Malody 的 1/288 网格，只能就近取整
+    assert tick_to_beat(1) == [0, 0, 1]
+    from malody_helper.format_malody import is_exact
+    assert is_exact(120) and is_exact(160)
+    assert not is_exact(1) and not is_exact(2)
