@@ -25,7 +25,7 @@ jobs:
         run: python -m pytest -q
       - name: Diagnose (non-blocking)
         if: always()
-        run: python tools/diagnose.py || true
+        run: PYTHONPATH=. python tools/diagnose.py || true
       - name: Self test (synthetic click tracks)
         if: always()
         run: python -m malody_helper selftest
