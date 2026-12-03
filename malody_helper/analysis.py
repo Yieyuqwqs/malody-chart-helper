@@ -244,7 +244,7 @@ def _confidence(score: float, bpm: float, ambiguous: bool) -> float:
 # ---------------------------------------------------------------- 主入口
 
 # 谱通量峰值相对真实击打点的系统性延迟（秒），由合成轨标定。
-ENVELOPE_LAG_S = 0.0
+ENVELOPE_LAG_S = 0.0274  # 合成轨标定值：包络峰比真实击打点晚约 27.4ms（含 STFT pad）
 
 
 def _to_hypothesis(env: np.ndarray, hop: int, sr: int, period_frames: float,
@@ -313,7 +313,7 @@ def detect(y: np.ndarray, sr: int, hop: int = HOP, n_fft: int = N_FFT,
     peaks.sort(key=lambda i: scores[i], reverse=True)
 
     hyps: List[Hypothesis] = []
-    for i in peaks[:16]:
+    for i in peaks:
         p, _, phase = hill_climb_period(env, float(periods[i]))
         rp, rphase = snap_to_peaks(env, p, phase)
         if grid_score(env, rp, rphase) > grid_score(env, p, phase):
