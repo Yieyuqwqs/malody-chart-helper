@@ -233,20 +233,25 @@ def _prior(bpm: float) -> float:
 
 
 def _confidence(score: float, bpm: float, ambiguous: bool) -> float:
-    base = float(np.clip((score - 1.15) / 2.5, 0.0, 1.0))
+    """单调映射：分数越高越可信。用 s/(s+6) 而不是线性截断，避免高分候选并列。"""
+    base = float(score) / (float(score) + 6.0)
     conf = base * _prior(bpm)
     if ambiguous:
-        conf *= 0.8
+        conf *= 0.85
     return float(np.clip(conf, 0.0, 1.0))
 
 
 # ---------------------------------------------------------------- 主入口
 
+# 谱通量峰值相对真实击打点的系统性延迟（秒），由合成轨标定。
+ENVELOPE_LAG_S = 0.0
+
+
 def _to_hypothesis(env: np.ndarray, hop: int, sr: int, period_frames: float,
                    score: float, phase_frames: float, frame0_s: float = 0.0) -> Hypothesis:
     period_s = period_frames * hop / sr
     bpm = 60.0 / period_s
-    t_first = phase_frames * hop / sr + frame0_s
+    t_first = phase_frames * hop / sr + frame0_s - ENVELOPE_LAG_S
     offset = t_first - np.floor(t_first / period_s) * period_s
     return Hypothesis(
         bpm=float(bpm),
@@ -256,6 +261,30 @@ def _to_hypothesis(env: np.ndarray, hop: int, sr: int, period_frames: float,
         hit_ratio=hit_ratio(env, period_frames, phase_frames),
         confidence=0.0,
     )
+
+
+def hill_climb_period(env: np.ndarray, period0: float,
+                      step: float = 0.3, min_step: float = 0.0008):
+    """在 period0 附近爬山，找 (周期, 相位, 得分)。
+
+    折叠求和的峰非常窄（30s 合成轨上宽度仅 ±0.05 帧），粗扫必然漏掉，
+    所以必须在粗扫给出的每个区域里做连续优化。
+    """
+    phase, best_s, _ = phase_histogram(env, float(period0))
+    best_p = float(period0)
+    cur = step
+    while cur > min_step:
+        improved = False
+        for cand in (best_p - cur, best_p + cur):
+            if cand < 8.0:
+                continue
+            ph, sc, _ = phase_histogram(env, float(cand))
+            if sc > best_s + 1e-12:
+                best_p, best_s, phase = float(cand), sc, ph
+                improved = True
+        if not improved:
+            cur *= 0.5
+    return best_p, best_s, phase
 
 
 def detect(y: np.ndarray, sr: int, hop: int = HOP, n_fft: int = N_FFT,
@@ -271,46 +300,39 @@ def detect(y: np.ndarray, sr: int, hop: int = HOP, n_fft: int = N_FFT,
         return result
 
     frame_s = hop / sr
-    p_lo = int(np.floor(60.0 / bpm_max / frame_s))
+    p_lo = max(8, int(np.floor(60.0 / bpm_max / frame_s)))
     p_hi = int(np.ceil(60.0 / bpm_min / frame_s))
-    p_lo = max(8, p_lo)
 
-    # 1) 粗扫周期
+    # 1) 粗扫：只用来定位候选区域，精度靠后面的连续优化
     periods = np.arange(p_lo, p_hi + 1, 0.5)
     scores = np.array([phase_histogram(env, float(p))[1] for p in periods])
-
-    # 2) 取局部极大
-    peaks = []
-    for i in range(1, len(periods) - 1):
-        if scores[i] >= scores[i - 1] and scores[i] >= scores[i + 1]:
-            peaks.append(i)
+    peaks = [i for i in range(1, len(periods) - 1)
+             if scores[i] >= scores[i - 1] and scores[i] >= scores[i + 1]]
     if not peaks:
         peaks = [int(np.argmax(scores))]
     peaks.sort(key=lambda i: scores[i], reverse=True)
 
     hyps: List[Hypothesis] = []
-    for i in peaks[:8]:
-        p, s, phase = refine_period(env, float(periods[i]))
+    for i in peaks[:16]:
+        p, _, phase = hill_climb_period(env, float(periods[i]))
         rp, rphase = snap_to_peaks(env, p, phase)
-        rscore = grid_score(env, rp, rphase)
-        if rscore > s:
-            p, s, phase = rp, rscore, rphase
+        if grid_score(env, rp, rphase) > grid_score(env, p, phase):
+            p, phase = rp, rphase
+        s = grid_score(env, p, phase)
+        if any(abs(p - h.period_frames) < 0.05 for h in hyps):
+            continue
         bpm = 60.0 / (p * frame_s)
         if not (bpm_min * 0.95 <= bpm <= bpm_max * 1.05):
-            continue
-        if any(abs(p - h.period_frames) < 0.25 for h in hyps):
             continue
         h = _to_hypothesis(env, hop, sr, p, s, phase, frame0_s)
         h.period_frames = p
         hyps.append(h)
-        if len(hyps) >= 8:
-            break
 
     if not hyps:
         result.notes.append("未能找到稳定的节拍周期")
         return result
 
-    # 3) 倍速/半速歧义标记
+    # 2) 倍速/半速歧义标记
     for a in hyps:
         for b in hyps:
             if a is b:
@@ -330,7 +352,7 @@ def detect(y: np.ndarray, sr: int, hop: int = HOP, n_fft: int = N_FFT,
         result.notes.append(
             "存在倍速/半速歧义：请试听节拍器后用 ×2 / ÷2 切换，不要直接采纳"
         )
-    if result.candidates and result.candidates[0].confidence < 0.35:
+    if result.candidates and result.candidates[0].confidence < 0.5:
         result.notes.append("置信度低：建议手动校准或使用打拍校准")
     return result
 
