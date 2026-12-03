@@ -244,7 +244,7 @@ def _confidence(score: float, bpm: float, ambiguous: bool) -> float:
 # ---------------------------------------------------------------- 主入口
 
 # 谱通量峰值相对真实击打点的系统性延迟（秒），由合成轨标定。
-ENVELOPE_LAG_S = 0.0274  # 合成轨标定值：包络峰比真实击打点晚约 27.4ms（含 STFT pad）
+ENVELOPE_LAG_S = 0.004  # 谱通量峰相对真实击打点的残差（合成轨标定）；STFT 的 pad 在下方 frame0_s 处理
 
 
 def _to_hypothesis(env: np.ndarray, hop: int, sr: int, period_frames: float,
@@ -292,7 +292,9 @@ def detect(y: np.ndarray, sr: int, hop: int = HOP, n_fft: int = N_FFT,
            top_k: int = 3) -> DetectionResult:
     """对一个音频信号做 BPM / Offset 检测。"""
     env = onset_envelope(y, sr, hop=hop, n_fft=n_fft)
-    frame0_s = -(n_fft // 2) / sr
+    # 窗口覆盖音频 [i*hop-pad, i*hop-pad+n_fft)，击打点落在窗中心时 magnitudes 最大，
+    # 即 flux 峰出现在 i*hop 处 -> frame0_s = 0（不是 -pad/sr）。
+    frame0_s = 0.0
     duration = len(y) / float(sr)
     result = DetectionResult(sr=sr, hop=hop, duration=duration)
     if env.size < 16 or float(env.max()) <= EPS:
