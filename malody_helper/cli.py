@@ -64,7 +64,7 @@ def cmd_gen(args) -> int:
                      preset=args.preset, seed=args.seed, lanes=args.lanes)
 
     template = load_obj(args.template) if args.template else None
-    obj = export_obj(template, chart, meta={
+    obj = export_obj(template, chart, audio={"sound": Path(args.audio).name}, meta={
         "creator": args.creator,
         "version": "malody-chart-helper " + __version__,
         "mode": "Key",

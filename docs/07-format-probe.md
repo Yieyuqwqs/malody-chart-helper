@@ -1,41 +1,76 @@
-# 07 · 格式探针（S0，唯一的硬前置）
+# 07 · 格式探针（已实测确认）
 
-Malody 没有公开的 `.mc` 谱面规范。本仓库 `format_malody.py` 里的字段名
-（`time` / `note` / `beat` / `column` / `endbeat`）全部来自社区逆向，**未经验证**。
-在 H1 通过前，导出功能只能算"可能能用"。
+用一份官方导出的 4K Key 谱（`.mcz`）实测，结论如下。
+**仍标注 ⚠️ 的三项需要实机导入验证。**
 
-## 任务
+## 包结构
 
-1. 用你本机的 Malody 导出 2–3 个谱面 `.mcz`（不同 mode / 不同版本更佳）；
-2. `python -m malody_helper probe song.mcz` 看结构；
-3. `python -m malody_helper roundtrip song.mcz` 验证读入-原样写回是否无损；
-4. 逐字段做"改一个值 → 重新导入客户端 → 观察变化"实验，填下表。
+`.mcz` 是 zip：`chart.mc` + 音频（mp3）+ 封面（jpg）。一个包里可以有多份 `.mc`
+（原谱与改谱各一份），按文件名区分，谱名在 `meta.version` 里。
 
-## 字段登记表（填完即成为白名单）
+## .mc 顶层
 
-| 字段 | 层级 | 类型 | 实验（改成什么） | 客户端表现 | 结论 |
-|---|---|---|---|---|---|
-| `meta.mode` | meta | str | Key → Taiko | ? | ? |
-| `meta.version` | meta | str | 改大/改小 | ? | ? |
-| `time[].beat` | time | int[4] | 加 1 拍 | 网格整体后移？ | ? |
-| `time[].bpm` | time | num | 120 → 240 | ? | ? |
-| `note[].beat` | note | int[4] | 前移 1/4 拍 | ? | ? |
-| `note[].column` | note | int | 0 ↔ 3 | 左右镜像还是同侧？ | ? |
-| hold 相关字段 | note | ? | 加/删 | 长条是否被识别？ | ? |
+`meta` / `time` / `effect` / `note` / `extra`
 
-## 已知必须回答的三个问题
+| 字段 | 实测内容 |
+|---|---|
+| `meta.$ver` | 0 |
+| `meta.creator` / `version` / `background` | 作者 / 难度名 / 封面文件名 |
+| `meta.preview` | 预览起始时间（ms），样例 70251 |
+| `meta.mode` | **0 = Key** |
+| `meta.mode_ext` | `{"column":4,"bar_begin":0}` —— 键数在这里 |
+| `meta.song` | `{title, artist, id, titleorg, artistorg}` |
+| `time[]` | `{"beat":[0,0,1],"bpm":199}`，支持多段 |
+| `note[]` | 见下 |
+| `extra` | 编辑器状态 `{"test":{"divide":4,"speed":100,...}}`，导出应原样保留 |
+| `effect` | 空数组（样例中恒为空） |
 
-1. `beat` 是 `[小节, 拍, 分子, 分母]` 还是别的编码？**0 基还是 1 基**？
-   （对应 `format_malody.BEAT_BASE`）
-2. **Offset 在文件里怎么表达**：是 `time[0].beat` 非零，还是 meta 里有独立字段？
-   （对应"负 offset"能否表达）
-3. `column` 的方向：0 是最左还是最右？（H4 验收项）
+## beat 编码（**关键**）
 
-## 结论落点
+```
+beat = [拍, 分子, 分母]      位置 = 拍 + 分子/分母   （单位是"拍"，不是小节）
+```
 
-探针结论只改三个地方：
-- `format_malody.BEAT_BASE / MEASURE_BEATS`
-- `GUIDE_KEYS / HOLD_KEYS`
-- `BeatGrid` 的 offset 写入方式
+- 样例里的分母：`1, 4, 6, 8, 12, 24, 288`；
+- `[11,3,6]` = 11.5 拍，`[5,0,4]` = 5 拍；
+- 验证方式：按"拍"解释，末音 142.6s，与 3.6MB 的 mp3 时长吻合；按"小节(4拍)"解释是 570s，不可能。
 
-改完把 H1（round-trip diff = 0）跑绿，导出功能才可对外声称"可用"。
+## 音符
+
+```json
+{"beat":[5,0,4],"column":2}                    // 普通
+{"beat":[12,0,4],"endbeat":[13,0,4],"column":3} // 长条
+```
+
+- `column`：0..3（4K）；⚠️ **0 是最左还是最右未验证**（需实机看）；
+- 长条就是带 `endbeat` 的音符，无 type 字段。
+
+## 音频条目与 Offset（**最大发现**）
+
+`note` 数组的**第一条**不是音符，是音频：
+
+```json
+{"beat":[0,0,1], "sound":"xxx.mp3", "vol":100, "offset":251, "type":1}
+```
+
+- `type: 1` 标记这是音频条目；
+- **`offset`（毫秒）就是整谱的 Offset** —— `.mc` 没有独立的 offset 字段；
+- `sound` 是音频文件名，必须与包内文件一致；
+- ⚠️ 正负方向未验证：本仓库按"网格 0 点距音频起点 251ms"处理（导出即写回该值）。
+
+## 对代码的影响
+
+`format_malody.py` 据此重写：
+
+- `tick_to_beat()` 输出 3 元素并按 `Fraction.limit_denominator(288)` 约分；
+- `export_obj()` 会把音频条目放在 `note[0]`，offset 取自 `BeatGrid.offset_samples`；
+- `chart_from_obj()` 从音频条目读回 offset，并跳过该条目不当作音符；
+- round-trip（读入→原样写出）必须逐字段相等。
+
+## 仍需实机确认的三件事
+
+1. `column` 方向（0 最左/最右）；
+2. `offset` 正负号；
+3. 生成谱里的约分分母（如 1/3 vs 1/6）是否影响客户端显示。
+
+验证方法：拿导出文件在 Malody 里加载，看①左右是否镜像②整体是否早/晚 251ms③网格显示是否正常。

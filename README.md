@@ -16,7 +16,7 @@ Malody 写谱辅助工具的核心库与 CLI：**检测 BPM/Offset → 生成可
 | `difficulty` 四档预设 | ⚠️ 参数待标定 | 数值是依据经验的初始假设，需用真实谱统计校准 |
 | `generator` 骨架生成 | ✅ 可用 | 密度曲线 + 车道惩罚 + 修复器，同种子可复现 |
 | `analyzer` 特征分析 | ✅ 可用 | 生成器的闭环裁判，也是标定工具 |
-| `format_malody` 导出 | ⚠️ **字段未验证** | 必须先跑 [格式探针](docs/07-format-probe.md) |
+| `format_malody` 导出 | 🟡 结构已实测 | 字段语义已确认；3 项待实机验证（见 [探针报告](docs/07-format-probe.md)） |
 | GUI 编辑器 | ⬜ 未开始 | PySide6，设计见 [docs/05-editor.md](docs/05-editor.md) |
 | `.mproj` 工程存盘 | ⬜ 未开始 | |
 
@@ -107,7 +107,7 @@ CI 会跑两个 Python 版本 + 合成轨自检。
 
 - [x] S1 core：`ir` / `audio_io` / `analysis`
 - [x] S2 core：`generator` / `difficulty` / `analyzer`
-- [ ] **S0 格式探针**（阻塞导出）→ 见 docs/07
+- [x] **S0 格式探针**：字段语义实测确认（2025-12），剩余列方向/offset 符号待实机验证
 - [ ] PySide6 外壳：导入页 + 分析确认页 + 对音台
 - [ ] 轨道编辑器（缩放 / 吸附 / 批量偏移 / 标记 / Undo）
 - [ ] `.mproj` 工程存盘 + autosave
